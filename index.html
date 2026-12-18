@@ -408,15 +408,23 @@ function liveBox(running,busName){
       ${isAdmin?`<div onclick="event.stopPropagation()" style="display:flex;gap:6px"><input id="liveUrlIn" class="lvsel" style="margin:0" placeholder="https://kbd-bus.○○○.workers.dev"><button class="arrbtn" style="margin:0;padding:8px 12px" onclick="saveLiveUrl()">저장</button></div>`:'<div class="lvsub">관리자가 연결하면 자동으로 표시됩니다.</div>'}
     </div>`;
   }
-  const stops=D?D.stops:[], buses=D?D.buses:[];
+  const allStops=D?D.stops:[], virt=n=>/가상/.test(n), clean=n=>String(n||'').replace(/\(가상\)/g,'').trim();
+  const stops=allStops.filter(s=>!virt(s.name));
+  // 차량별 위치: 실제 정류장 중 '몇 번째 전'이 가장 작은 곳 = 다음에 도착할 정류장
+  const bm={};
+  for(const s of stops) for(const b of [s.b1,s.b2]){ if(!b) continue;
+    const m=String(b.msg).match(/\[(\d+)번째/); const left=/곧 도착/.test(b.msg)?-1:(m?Number(m[1]):99);
+    if(!bm[b.plate]||left<bm[b.plate].left) bm[b.plate]={plate:b.plate,next:s.name,nextOrd:s.ord,msg:b.msg,at:clean(b.at),left}; }
+  const buses=Object.values(bm).sort((a,b)=>a.nextOrd-b.nextOrd);
   const byPlate=Object.fromEntries(buses.map(b=>[plateKey(b.plate),b]));
   const coexEta=pk=>{ for(const s of stops.filter(s=>/코엑스/.test(s.name))) for(const b of [s.b1,s.b2]) if(b&&plateKey(b.plate)===pk) return b; return null; };
   const ours=running.map(tr=>{ const pk=plateKey(tr.bus), lb=pk.length===4?byPlate[pk]:null, ce=pk.length===4?coexEta(pk):null;
     return `<div class="lvrow"><div><b>${busName(tr.bus)}</b>${tripRound(tr)?` <small>${tripRound(tr)}</small>`:''}
-      <div class="lvsub">${lb?`📍 ${esc(lb.at||'')}${lb.at?' → ':''}다음 <b>${esc(lb.next)}</b>`:D?'<span class="ph">6703 운행 차량에서 찾지 못함</span>':'<span class="ph">—</span>'}</div></div>
+      <div class="lvsub">${lb?`${lb.at&&lb.at!==lb.next?`📍 ${esc(lb.at)} → `:''}다음 <b>${esc(lb.next)}</b> ${esc(lb.msg)}`:D?'<span class="ph">6703 운행 차량에서 찾지 못함</span>':'<span class="ph">—</span>'}</div></div>
       <div class="lveta">${ce?esc(ce.msg.replace(/\[.*\]/,'').trim()||'—'):'<span class="ph">—</span>'}<small>코엑스 도착</small></div></div>`; }).join('');
+  const coexNm=(stops.find(s=>/코엑스/.test(s.name))||{}).name||'코엑스';
   const sel=stops.find(s=>s.name===LIVE.sel)||stops.find(s=>/포스코/.test(s.name))||stops[0];
-  const arrRow=(b,n)=>`<div class="lvrow"><div><b>6703</b><div class="lvsub">${n} · ${b?esc(b.plate):'<span class="ph">차량 없음</span>'}${b&&b.at?` · 📍${esc(b.at)}`:''}</div></div><div class="lveta" style="font-size:16px;white-space:nowrap">${b?esc((b.msg||'—').replace(/\[.*\]/,'').trim()||b.msg):'<span class="ph">—</span>'}${b&&/\[/.test(b.msg)?`<small>${esc((b.msg.match(/\[(.*)\]/)||[])[1]||'')}</small>`:''}</div></div>`;
+  const arrRow=(b,n)=>`<div class="lvrow"><div><b>6703</b><div class="lvsub">${n} · ${b?esc(b.plate):'<span class="ph">차량 없음</span>'}${b&&b.at?` · 📍${esc(clean(b.at))}`:''}</div></div><div class="lveta" style="font-size:16px;white-space:nowrap">${b?esc((b.msg||'—').replace(/\[.*\]/,'').trim()||b.msg):'<span class="ph">—</span>'}${b&&/\[/.test(b.msg)?`<small>${esc((b.msg.match(/\[(.*)\]/)||[])[1]||'')}</small>`:''}</div></div>`;
   return `<div class="livebox lvlive"><div class="lvhd"><b>실시간 운행 정보</b>${tag}</div>
     ${LIVE.err?`<div class="lvsub" style="color:#b91c1c;padding:4px 0">${esc(LIVE.err)}</div>`:''}
     <div class="lvsec">우리 버스 현재 위치 <small>(버스 번호 = 차량번호 뒤 4자리)</small></div>
@@ -424,7 +432,7 @@ function liveBox(running,busName){
     <div class="lvsec">정류장 도착 예정</div>
     <select class="lvsel" onclick="event.stopPropagation()" onchange="LIVE.sel=this.value;render()">${stops.length?stops.map(s=>`<option ${sel&&s.ord===sel.ord?'selected':''} value="${esc(s.name)}">${s.ord}. ${esc(s.name)}</option>`).join(''):'<option>불러오는 중…</option>'}</select>
     ${arrRow(sel&&sel.b1,'첫 번째 버스')}${arrRow(sel&&sel.b2,'두 번째 버스')}
-    ${buses.length?`<details style="margin-top:8px"><summary>지금 운행 중인 6703 전체 ${buses.length}대</summary>${buses.map(b=>`<div class="lvsub" style="padding:3px 0">${esc(b.plate)} · 다음 ${esc(b.next)} · ${esc(b.msg)}</div>`).join('')}</details>`:''}
+    ${buses.length?`<details style="margin-top:8px"><summary>지금 운행 중인 6703 전체 ${buses.length}대</summary>${buses.map(b=>`<div class="lvsub" style="padding:3px 0"><b>${esc(plateKey(b.plate))}</b> ${esc(b.plate)} · ${b.at&&b.at!==b.next?`📍${esc(b.at)} → `:''}다음 ${esc(b.next)} ${esc(b.msg)}</div>`).join('')}</details>`:''}
     <div class="lv3">1분마다 자동 갱신 · 서울시 버스정보 기준 <a href="#" onclick="event.preventDefault();event.stopPropagation();liveFetch(true)">지금 새로고침</a>${isAdmin?` · <a href="#" onclick="event.preventDefault();event.stopPropagation();LIVE.url='';render()">주소 변경</a>`:''}</div>
   </div>`;
 }
